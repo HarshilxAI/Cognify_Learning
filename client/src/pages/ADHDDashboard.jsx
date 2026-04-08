@@ -50,23 +50,45 @@ const DAILY_CHALLENGES = [
   { id: 'game1', text: 'Play one brain training game', icon: '🧩', points: 15 },
 ];
 
-const ADHD_READING_MATERIALS = [
+const READING_PORTAL_ARTICLES = [
   {
-    id: 'rm1',
-    title: 'How Focus Works',
-    summary: 'Attention gets stronger when you use short study blocks and small breaks. Start with one clear goal and remove distractions before you begin.',
+    id: 'rp1',
+    title: 'Building focus in short study blocks',
+    paragraphs: [
+      'When you study with ADHD, your attention works best in short, clear blocks instead of one long marathon. Long sessions often lead to mental fatigue, so breaking work into smaller pieces helps your brain stay engaged.',
+      'Try the ten-minute rule: set a timer, choose one small task, and work only on that until the timer rings. Then take a two-minute break—stand up, drink water, or look away from the screen. Repeat this cycle a few times instead of forcing one hour of continuous study.',
+      'Before you start, remove obvious distractions: silence notifications, clear your desk, and tell yourself one sentence about what you will finish in this block. That simple plan reduces the “where do I start?” feeling and makes it easier to begin.',
+    ],
   },
   {
-    id: 'rm2',
-    title: 'Reading with Calm',
-    summary: 'Read one line at a time and pause after each paragraph to say the main idea in your own words. This improves memory and reduces stress.',
+    id: 'rp2',
+    title: 'Reading calmly: line by line',
+    paragraphs: [
+      'Reading can feel overwhelming when there are many words on the page. A helpful strategy is to read one line at a time and use your finger or the cursor to track where you are. This keeps your eyes from jumping around the page.',
+      'After each short paragraph, pause and ask yourself: “What was the main idea?” You can say it out loud or whisper it. You do not need perfect words—just a simple summary in your own language.',
+      'If a sentence feels confusing, read it twice slowly instead of rushing. It is normal to reread. The goal is understanding, not speed. When you feel stress rising, take one slow breath and continue with the next line.',
+    ],
   },
   {
-    id: 'rm3',
-    title: 'Self-Study Routine',
-    summary: 'Pick one topic, study for 10 minutes, write 3 key points, and then test yourself with one small question. Repeat daily for better consistency.',
+    id: 'rp3',
+    title: 'Self-study routine you can repeat daily',
+    paragraphs: [
+      'Self-study works best when it follows a simple routine you can repeat every day. Pick one subject or topic for the day and write it on paper or in your planner so you do not have to remember it in your head.',
+      'Use a three-step loop: preview (skim headings), study (read or practice for a fixed time), and review (write two bullet points you remember). This loop helps your brain move information from short-term memory into something more stable.',
+      'End each session by noting what you will do next time. That small note makes it easier to start tomorrow because you already know the first step. Progress is built from many small sessions, not one perfect day.',
+    ],
   },
 ];
+
+function assignmentVoiceSrc(a) {
+  const v = a?.voiceInstructionAudio;
+  if (typeof v !== 'string') return null;
+  const t = v.trim();
+  if (!t) return null;
+  if (t.startsWith('data:') && t.length > 32) return t;
+  if (t.startsWith('http://') || t.startsWith('https://')) return t;
+  return null;
+}
 
 /* ═══ BADGE CELEBRATION ═══ */
 function BadgeCelebration({ badge, onClose }) {
@@ -294,6 +316,7 @@ export default function ADHDDashboard() {
 
   const tabs = [
     { id: 'home', label: '🏠 Home' },
+    { id: 'reading', label: '📖 Reading Material' },
     { id: 'focus', label: '⏱️ Focus Zone' },
     { id: 'games', label: '🧩 Brain Games' },
     { id: 'achievements', label: '🏆 Achievements' },
@@ -316,7 +339,10 @@ export default function ADHDDashboard() {
   const [companionMsg] = useState(() => companionMessages[Math.floor(Math.random() * companionMessages.length)]);
 
   const isTeacherView = Boolean(viewStudentId && user && user.role !== 'Student');
-  const pendingAssignmentCount = assignments.filter(a => !a.assignedTo.find(ass => (typeof ass.studentId === 'object' ? ass.studentId._id : ass.studentId) === user?._id && ass.status === 'completed')).length;
+  const pendingAssignmentCount = assignments.filter(a => !a.assignedTo.find(ass => {
+    const sid = typeof ass.studentId === 'object' && ass.studentId !== null ? ass.studentId._id : ass.studentId;
+    return String(sid) === String(user?._id) && ass.status === 'completed';
+  })).length;
 
   useEffect(() => {
     return () => {
@@ -441,21 +467,6 @@ export default function ADHDDashboard() {
             </div>
           </div>
 
-          <div style={S.card}>
-            <h3 style={S.cardTitle}>📚 Self Study Corner</h3>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: 12 }}>
-              Read these short articles and practice self-study in your free time.
-            </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {ADHD_READING_MATERIALS.map(item => (
-                <div key={item.id} style={S.materialCard}>
-                  <h4 style={S.materialTitle}>{item.title}</h4>
-                  <p style={S.materialDesc}>{item.summary}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-
           {/* Progress Cards */}
           <div style={S.progressGrid}>
             {[
@@ -534,6 +545,31 @@ export default function ADHDDashboard() {
               })}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ═══ READING MATERIAL TAB ═══ */}
+      {activeTab === 'reading' && (
+        <div className="animate-fade-in">
+          <div style={S.welcomeBanner}>
+            <div style={S.welcomeLeft}>
+              <span style={{ fontSize: 36 }}>📖</span>
+              <div>
+                <h2 style={S.welcomeTitle}>Reading material</h2>
+                <p style={S.welcomeSub}>Take your time — read at your own pace.</p>
+              </div>
+            </div>
+          </div>
+          {READING_PORTAL_ARTICLES.map((article) => (
+            <div key={article.id} style={S.card}>
+              <h3 style={S.cardTitle}>{article.title}</h3>
+              {article.paragraphs.map((para, idx) => (
+                <p key={idx} style={{ color: 'var(--text-primary)', fontSize: '0.92rem', lineHeight: 1.75, marginBottom: 14 }}>
+                  {para}
+                </p>
+              ))}
+            </div>
+          ))}
         </div>
       )}
 
@@ -668,7 +704,13 @@ export default function ADHDDashboard() {
               <div>
                 <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '1.2rem', fontWeight: 800, margin: 0, color: '#fff' }}>Teacher Assignments</h3>
                 <p style={{ fontSize: '0.85rem', margin: 0, opacity: 0.8, color: '#fff' }}>
-                  {assignments.filter(a => !a.assignedTo.find(ass => (typeof ass.studentId === 'object' ? ass.studentId._id : ass.studentId) === user?._id && ass.status === 'completed')).length} pending · {assignments.filter(a => a.assignedTo.find(ass => (typeof ass.studentId === 'object' ? ass.studentId._id : ass.studentId) === user?._id && ass.status === 'completed')).length} completed
+                  {assignments.filter(a => !a.assignedTo.find(ass => {
+                    const sid = typeof ass.studentId === 'object' && ass.studentId !== null ? ass.studentId._id : ass.studentId;
+                    return String(sid) === String(user?._id) && ass.status === 'completed';
+                  })).length} pending · {assignments.filter(a => a.assignedTo.find(ass => {
+                    const sid = typeof ass.studentId === 'object' && ass.studentId !== null ? ass.studentId._id : ass.studentId;
+                    return String(sid) === String(user?._id) && ass.status === 'completed';
+                  })).length} completed
                 </p>
               </div>
             </div>
@@ -677,10 +719,11 @@ export default function ADHDDashboard() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             {assignments.map(a => {
               const studentAssignment = a.assignedTo.find(ass => {
-                const studentId = typeof ass.studentId === 'object' ? ass.studentId._id : ass.studentId;
-                return studentId === user._id;
+                const studentId = typeof ass.studentId === 'object' && ass.studentId !== null ? ass.studentId._id : ass.studentId;
+                return String(studentId) === String(user?._id);
               });
               const isCompleted = studentAssignment?.status === 'completed';
+              const voiceUrl = assignmentVoiceSrc(a);
               return (
                 <div key={a._id} style={{ ...S.card, ...(!isCompleted ? S.assignCardPending : S.assignCardDone) }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
@@ -693,6 +736,12 @@ export default function ADHDDashboard() {
                     </span>
                   </div>
                   <p style={{ fontSize: '0.9rem', lineHeight: 1.5, marginBottom: 16 }}>{a.description}</p>
+                  {voiceUrl ? (
+                    <div style={{ marginBottom: 16, padding: 12, background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
+                      <p style={{ fontSize: '0.82rem', fontWeight: 700, marginBottom: 8, color: 'var(--text-secondary)' }}>🎧 Teacher voice instructions</p>
+                      <audio controls preload="auto" key={`${a._id}-voice`} src={voiceUrl} style={{ width: '100%', maxWidth: 420, height: 40 }} />
+                    </div>
+                  ) : null}
                   {!isCompleted && (
                     <button onClick={() => submitAssignment(a._id)} className="btn-primary" style={{ width: '100%', padding: '14px', fontSize: '1rem', fontWeight: 700, boxShadow: '0 4px 20px var(--accent-glow)' }}>
                       📤 Submit Assignment
@@ -1100,9 +1149,6 @@ const S = {
   pointsLabel: { fontSize: '0.78rem', color: 'var(--accent-primary)', fontWeight: 700 },
   smallBtn: { padding: '6px 16px', background: 'var(--accent-primary)', color: '#fff', border: 'none', borderRadius: 'var(--radius-sm)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700, fontFamily: 'var(--font-primary)' },
   undoBtn: { padding: '6px 12px', background: 'transparent', color: 'var(--accent-primary)', border: '1px solid var(--accent-primary)', borderRadius: 'var(--radius-sm)', cursor: 'pointer', fontSize: '0.75rem', fontWeight: 700, fontFamily: 'var(--font-primary)' },
-  materialCard: { background: 'var(--bg-input)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: '12px 14px' },
-  materialTitle: { fontSize: '0.9rem', fontWeight: 700, marginBottom: 4 },
-  materialDesc: { fontSize: '0.82rem', color: 'var(--text-muted)', lineHeight: 1.5 },
 
   progressGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 16, marginTop: 8 },
   progressCard: { background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: 20, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, textAlign: 'center' },

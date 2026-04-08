@@ -33,6 +33,11 @@ const assignmentSchema = new mongoose.Schema({
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User',
         required: true
+    },
+    // Optional: base64 data URL of teacher voice instructions (short recording or uploaded audio)
+    voiceInstructionAudio: {
+        type: String,
+        default: ''
     }
 }, {
     timestamps: true

@@ -6,7 +6,10 @@ const api = axios.create({
     baseURL,
     headers: {
         'Content-Type': 'application/json'
-    }
+    },
+    // Allow large assignment payloads (e.g. base64 voice instructions)
+    maxBodyLength: Infinity,
+    maxContentLength: Infinity
 });
 
 // Attach token to every request

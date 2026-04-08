@@ -16,9 +16,16 @@ export default function TeacherDashboard() {
     const [messages, setMessages] = useState([]);
     const [newMessage, setNewMessage] = useState('');
     const [uploadForm, setUploadForm] = useState({ title: '', originalText: '', topicTag: '', difficulty: 'medium', recommendedFor: ['ADHD', 'Dyslexia', 'Typical'] });
-    const [assignmentForm, setAssignmentForm] = useState({ title: '', description: '', assignedTo: [], dueDate: '' });
+    const [assignmentForm, setAssignmentForm] = useState({ title: '', description: '', assignedTo: [], dueDate: '', voiceInstructionAudio: '' });
     const [uploading, setUploading] = useState(false);
     const messagesEndRef = useRef(null);
+    const mediaRecorderRef = useRef(null);
+    const recordChunksRef = useRef([]);
+    const recordStreamRef = useRef(null);
+    const [isRecording, setIsRecording] = useState(false);
+    const [voiceProcessing, setVoiceProcessing] = useState(false);
+    /** Latest voice data URL — always sent on create (avoids React state lag missing audio in POST). */
+    const voiceAudioRef = useRef('');
     const [selectedStudent, setSelectedStudent] = useState(null);
     const [studentProgress, setStudentProgress] = useState(null);
     const [studentSessions, setStudentSessions] = useState([]);
@@ -63,8 +70,88 @@ export default function TeacherDashboard() {
 
     const handleCreateAssignment = async (e) => {
         e.preventDefault(); setUploading(true);
-        try { await api.post('/assignments', assignmentForm); setAssignmentForm({ title: '', description: '', assignedTo: [], dueDate: '' }); await loadAssignments(); } catch (e) { }
+        const voiceInstructionAudio = (voiceAudioRef.current || assignmentForm.voiceInstructionAudio || '').trim();
+        const payload = {
+            title: assignmentForm.title,
+            description: assignmentForm.description,
+            assignedTo: assignmentForm.assignedTo,
+            dueDate: assignmentForm.dueDate,
+            voiceInstructionAudio
+        };
+        try {
+            await api.post('/assignments', payload);
+            voiceAudioRef.current = '';
+            setAssignmentForm({ title: '', description: '', assignedTo: [], dueDate: '', voiceInstructionAudio: '' });
+            await loadAssignments();
+        } catch (e) { }
         finally { setUploading(false); }
+    };
+
+    const startVoiceRecording = async () => {
+        if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+            alert('Voice recording is not supported in this browser.');
+            return;
+        }
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            recordStreamRef.current = stream;
+            recordChunksRef.current = [];
+            const mr = new MediaRecorder(stream);
+            mr.ondataavailable = (ev) => { if (ev.data.size > 0) recordChunksRef.current.push(ev.data); };
+            mr.onstop = () => {
+                stream.getTracks().forEach(t => t.stop());
+                recordStreamRef.current = null;
+                setVoiceProcessing(true);
+                const blob = new Blob(recordChunksRef.current, { type: recordChunksRef.current[0]?.type || 'audio/webm' });
+                const reader = new FileReader();
+                reader.onloadend = () => {
+                    const url = reader.result || '';
+                    voiceAudioRef.current = url;
+                    setAssignmentForm(f => ({ ...f, voiceInstructionAudio: url }));
+                    setVoiceProcessing(false);
+                };
+                reader.onerror = () => setVoiceProcessing(false);
+                reader.readAsDataURL(blob);
+            };
+            mr.start(200);
+            mediaRecorderRef.current = mr;
+            setIsRecording(true);
+        } catch (err) {
+            alert('Could not access microphone.');
+        }
+    };
+
+    const stopVoiceRecording = () => {
+        const mr = mediaRecorderRef.current;
+        if (mr && mr.state === 'recording') {
+            try { mr.requestData(); } catch (_) { /* ignore */ }
+        }
+        if (mr && mr.state !== 'inactive') {
+            mr.stop();
+        }
+        mediaRecorderRef.current = null;
+        setIsRecording(false);
+    };
+
+    const onVoiceFileUpload = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        if (!file.type.startsWith('audio/')) {
+            alert('Please choose an audio file.');
+            e.target.value = '';
+            return;
+        }
+        setVoiceProcessing(true);
+        const reader = new FileReader();
+        reader.onloadend = () => {
+            const url = reader.result || '';
+            voiceAudioRef.current = url;
+            setAssignmentForm(f => ({ ...f, voiceInstructionAudio: url }));
+            setVoiceProcessing(false);
+        };
+        reader.onerror = () => setVoiceProcessing(false);
+        reader.readAsDataURL(file);
+        e.target.value = '';
     };
 
     const handleSend = async (e) => {
@@ -333,7 +420,29 @@ export default function TeacherDashboard() {
                                 </div>
                             </div>
                             <input className="input-field" type="datetime-local" placeholder="Due Date" value={assignmentForm.dueDate} onChange={e => setAssignmentForm({ ...assignmentForm, dueDate: e.target.value })} required />
-                            <button type="submit" className="btn-primary" style={{ width: '100%' }} disabled={uploading}>{uploading ? 'Creating...' : '📤 Create Assignment'}</button>
+                            <div style={s.formRow}>
+                                <label style={s.formLabel}>Voice instructions (optional)</label>
+                                <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '0 0 8px' }}>Record a short explanation or upload an audio file so students can listen.</p>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                                    {!isRecording ? (
+                                        <button type="button" className="btn-secondary" style={{ padding: '8px 16px' }} onClick={startVoiceRecording}>🎙️ Record voice</button>
+                                    ) : (
+                                        <button type="button" className="btn-primary" style={{ padding: '8px 16px', background: '#ef4444' }} onClick={stopVoiceRecording}>⏹ Stop recording</button>
+                                    )}
+                                    <label style={{ ...s.checkboxLabel, cursor: 'pointer', padding: '8px 12px', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)' }}>
+                                        <input type="file" accept="audio/*" style={{ display: 'none' }} onChange={onVoiceFileUpload} />
+                                        <span style={{ fontSize: '0.85rem' }}>📁 Upload audio file</span>
+                                    </label>
+                                    {voiceProcessing && <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Processing audio…</span>}
+                                    {assignmentForm.voiceInstructionAudio && !voiceProcessing && (
+                                        <>
+                                            <audio controls preload="auto" key={assignmentForm.voiceInstructionAudio.slice(0, 48)} src={assignmentForm.voiceInstructionAudio} style={{ maxWidth: 220, height: 32 }} />
+                                            <button type="button" className="btn-secondary" style={{ padding: '6px 12px', fontSize: '0.8rem' }} onClick={() => { voiceAudioRef.current = ''; setAssignmentForm(f => ({ ...f, voiceInstructionAudio: '' })); }}>Remove audio</button>
+                                        </>
+                                    )}
+                                </div>
+                            </div>
+                            <button type="submit" className="btn-primary" style={{ width: '100%' }} disabled={uploading || isRecording || voiceProcessing}>{uploading ? 'Creating...' : '📤 Create Assignment'}</button>
                         </form>
                     </div>
                     <div style={s.cListPanel}>
@@ -341,7 +450,7 @@ export default function TeacherDashboard() {
                         {assignments.map(a => (
                             <div key={a._id} style={s.cCard}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                                    <div><h4 style={s.cTitle}>{a.title}</h4><p style={s.cPrev}>{a.description?.substring(0, 100)}...</p></div>
+                                    <div><h4 style={s.cTitle}>{a.title}</h4><p style={s.cPrev}>{a.description?.substring(0, 100)}...</p>{a.voiceInstructionAudio ? <span style={{ fontSize: '0.75rem', color: 'var(--accent-primary)', fontWeight: 700 }}>🎤 Voice attached</span> : null}</div>
                                     <button onClick={() => handleDeleteAssignment(a._id)} style={s.delBtn}>🗑️</button>
                                 </div>
                                 <div style={{ marginTop: 12 }}>

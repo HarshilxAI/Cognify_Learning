@@ -1,10 +1,20 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import api from '../utils/api';
 import { useTheme } from '../context/ThemeContext';
 import PracticeReadingPanel from '../components/PracticeReadingPanel';
 import ProgressDashboard from '../components/ProgressDashboard';
+
+function assignmentVoiceSrc(a) {
+    const v = a?.voiceInstructionAudio;
+    if (typeof v !== 'string') return null;
+    const t = v.trim();
+    if (!t) return null;
+    if (t.startsWith('data:') && t.length > 32) return t;
+    if (t.startsWith('http://') || t.startsWith('https://')) return t;
+    return null;
+}
 
 export default function DyslexiaDashboard() {
     const { user, logout } = useAuth();
@@ -89,6 +99,7 @@ export default function DyslexiaDashboard() {
     const tabs = [
         { id: 'reader', label: '📚 Adaptive Reader', icon: '📚' },
         { id: 'practice', label: '🎤 Practice Reading', icon: '🎤' },
+        { id: 'canvas', label: '✏️ Letter Canvas', icon: '✏️' },
         { id: 'progress', label: '📈 My Progress', icon: '📈' },
         { id: 'history', label: '📊 My Sessions', icon: '📊' },
         { id: 'test', label: '🧪 Retake Test', icon: '🧪' },
@@ -266,6 +277,13 @@ export default function DyslexiaDashboard() {
                 </div>
             )}
 
+            {/* Letter Canvas — draw letters with mouse or touch */}
+            {activeTab === 'canvas' && (
+                <div style={styles.content} className="animate-fade-in" key="canvas">
+                    <LetterCanvasBoard />
+                </div>
+            )}
+
             {/* Progress Tab */}
             {activeTab === 'progress' && (
                 <div style={styles.content} className="animate-fade-in" key="progress">
@@ -281,11 +299,12 @@ export default function DyslexiaDashboard() {
                     <div style={styles.sessionGrid}>
                         {assignments.map((a, idx) => {
                             const studentAssignment = a.assignedTo.find(ass => {
-                                const studentId = typeof ass.studentId === 'object' ? ass.studentId._id : ass.studentId;
-                                return studentId === user._id;
+                                const studentId = typeof ass.studentId === 'object' && ass.studentId !== null ? ass.studentId._id : ass.studentId;
+                                return String(studentId) === String(user?._id);
                             });
                             const status = studentAssignment?.status || 'pending';
                             const isCompleted = status === 'completed';
+                            const voiceUrl = assignmentVoiceSrc(a);
 
                             return (
                                 <div key={a._id} style={{ ...styles.sessionCard, borderLeft: '4px solid var(--accent-primary)', marginBottom: 20 }} className={`animate-slide-up stagger-${Math.min(idx + 1, 6)}`}>
@@ -294,6 +313,12 @@ export default function DyslexiaDashboard() {
                                         <span className={!isCompleted ? 'badge badge-adhd' : 'badge badge-typical'}>{status.toUpperCase()}</span>
                                     </div>
                                     <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 12 }}>{a.description}</p>
+                                    {voiceUrl ? (
+                                        <div style={{ marginBottom: 12, padding: 10, background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
+                                            <p style={{ fontSize: '0.78rem', fontWeight: 700, marginBottom: 6 }}>🎧 Teacher voice instructions</p>
+                                            <audio controls preload="auto" key={`${a._id}-voice`} src={voiceUrl} style={{ width: '100%', maxWidth: 400, height: 36 }} />
+                                        </div>
+                                    ) : null}
                                     <span style={styles.sessionDate}>Due: {new Date(a.dueDate).toLocaleDateString()}</span>
                                     {!isCompleted && (
                                         <button
@@ -331,6 +356,116 @@ export default function DyslexiaDashboard() {
                     </div>
                 </div>
             )}
+        </div>
+    );
+}
+
+const CANVAS_COLORS = ['#1e293b', '#dc2626', '#2563eb', '#059669', '#d97706', '#7c3aed'];
+
+function LetterCanvasBoard() {
+    const canvasRef = useRef(null);
+    const drawing = useRef(false);
+    const lastPos = useRef({ x: 0, y: 0 });
+    const [color, setColor] = useState('#1e293b');
+    const [brush, setBrush] = useState(6);
+
+    const clearCanvas = () => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#faf8f5';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    };
+
+    useEffect(() => {
+        clearCanvas();
+    }, []);
+
+    const getPos = (e) => {
+        const canvas = canvasRef.current;
+        if (!canvas) return { x: 0, y: 0 };
+        const rect = canvas.getBoundingClientRect();
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        const x = clientX - rect.left;
+        const y = clientY - rect.top;
+        const sx = canvas.width / rect.width;
+        const sy = canvas.height / rect.height;
+        return { x: x * sx, y: y * sy };
+    };
+
+    const startDraw = (e) => {
+        e.preventDefault();
+        drawing.current = true;
+        lastPos.current = getPos(e);
+    };
+
+    const moveDraw = (e) => {
+        if (!drawing.current) return;
+        e.preventDefault();
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        const pos = getPos(e);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = brush;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(lastPos.current.x, lastPos.current.y);
+        ctx.lineTo(pos.x, pos.y);
+        ctx.stroke();
+        lastPos.current = pos;
+    };
+
+    const endDraw = () => {
+        drawing.current = false;
+    };
+
+    return (
+        <div>
+            <h3 style={styles.sectionTitle}>✏️ Letter practice canvas</h3>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginBottom: 16, lineHeight: 1.6 }}>
+                Use your mouse or trackpad to draw letters and words. Pick a color and brush size, or clear the board to start again.
+            </p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 12 }}>
+                <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>Colors:</span>
+                {CANVAS_COLORS.map(c => (
+                    <button
+                        key={c}
+                        type="button"
+                        onClick={() => setColor(c)}
+                        style={{
+                            width: 32, height: 32, borderRadius: 8, background: c,
+                            border: color === c ? '3px solid var(--accent-primary)' : '2px solid var(--border-color)',
+                            cursor: 'pointer',
+                        }}
+                        title={c}
+                    />
+                ))}
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginBottom: 12 }}>
+                <label style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                    Brush: {brush}px
+                    <input type="range" min={2} max={24} value={brush} onChange={e => setBrush(Number(e.target.value))} style={{ marginLeft: 8, verticalAlign: 'middle' }} />
+                </label>
+                <button type="button" className="btn-secondary" style={{ padding: '8px 16px' }} onClick={clearCanvas}>Clear board</button>
+            </div>
+            <div style={{ border: '2px solid var(--border-color)', borderRadius: 'var(--radius-lg)', overflow: 'hidden', background: '#faf8f5' }}>
+                <canvas
+                    ref={canvasRef}
+                    width={800}
+                    height={400}
+                    style={{ width: '100%', height: 'auto', display: 'block', touchAction: 'none', cursor: 'crosshair' }}
+                    onMouseDown={startDraw}
+                    onMouseMove={moveDraw}
+                    onMouseUp={endDraw}
+                    onMouseLeave={endDraw}
+                    onTouchStart={startDraw}
+                    onTouchMove={moveDraw}
+                    onTouchEnd={endDraw}
+                />
+            </div>
         </div>
     );
 }
